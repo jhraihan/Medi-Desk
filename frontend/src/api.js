@@ -1,7 +1,14 @@
 import axios from "axios";
 
+// VITE_API_URL is the API's /api/v1/ address. Given only the server's address (an easy
+// slip when setting it on a host), every call would hit a 404, so the path is added here.
+function apiBase(value) {
+  const base = (value || "http://127.0.0.1:8000/api/v1/").trim().replace(/\/+$/, "");
+  return /\/api\/v\d+$/.test(base) ? `${base}/` : `${base}/api/v1/`;
+}
+
 const API = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000/api/v1/",
+  baseURL: apiBase(import.meta.env.VITE_API_URL),
 });
 
 
@@ -440,6 +447,17 @@ export async function setUserPassword(id, password) {
 
 export async function unlockUser(id) {
   const response = await API.post(`admin/users/${id}/unlock/`);
+  return response.data;
+}
+
+// Staff who signed themselves up wait inactive until an admin approves or rejects them.
+export async function approveUser(id) {
+  const response = await API.post(`admin/users/${id}/approve/`);
+  return response.data;
+}
+
+export async function rejectUser(id) {
+  const response = await API.post(`admin/users/${id}/reject/`);
   return response.data;
 }
 

@@ -58,8 +58,19 @@ class RegistrationTests(APITestCase):
             'role': 'admin',
         }, format='json')
 
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('role', response.data)
+        self.assertFalse(User.objects.filter(username='sneaky').exists())
+
+    def test_patient_signup_is_active_at_once(self):
+        response = self.client.post('/api/v1/register/', {
+            'username': 'newpatient', 'email': 'p@example.com', 'password': 'Str0ngPassw0rd!x',
+        }, format='json')
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(User.objects.get(username='sneaky').role, User.Role.PATIENT)
+        self.assertFalse(response.data['awaiting_approval'])
+        user = User.objects.get(username='newpatient')
+        self.assertEqual(user.role, User.Role.PATIENT)
+        self.assertTrue(user.is_active)
 
     def test_registration_does_not_leak_role_field(self):
         response = self.client.post('/api/v1/register/', {

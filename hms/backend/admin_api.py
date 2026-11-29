@@ -74,10 +74,10 @@ class AdminUserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name', 'role', 'is_active',
-            'is_superuser', 'is_locked', 'has_doctor_profile', 'has_patient_profile',
+            'awaiting_approval', 'is_superuser', 'is_locked', 'has_doctor_profile', 'has_patient_profile',
             'last_login', 'date_joined', 'password', 'doctor_profile', 'patient_profile',
         ]
-        read_only_fields = ['is_superuser', 'last_login', 'date_joined']
+        read_only_fields = ['is_superuser', 'awaiting_approval', 'last_login', 'date_joined']
 
     def get_is_locked(self, user) -> bool:
         return is_locked_out(user.username)
@@ -152,7 +152,7 @@ class AdminUserViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     queryset = User.objects.select_related('doctor', 'patient').order_by('username')
     serializer_class = AdminUserSerializer
     permission_classes = [IsAuthenticated, IsAdmin]
-    filterset_fields = ['role', 'is_active', 'is_superuser']
+    filterset_fields = ['role', 'is_active', 'is_superuser', 'awaiting_approval']
     search_fields = ['username', 'email', 'first_name', 'last_name']
     ordering_fields = ['username', 'date_joined', 'last_login', 'role']
 
@@ -198,6 +198,34 @@ class AdminUserViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     def unlock(self, request, pk=None):
         user = self.get_object()
         clear_failures(user.username)
+        return Response(self.get_serializer(user).data)
+
+    def _pending(self):
+        user = self.get_object()
+        if not user.awaiting_approval:
+            raise ValidationError({'detail': 'This account is not waiting for approval.'})
+        return user
+
+    @extend_schema(request=None, responses=AdminUserSerializer)
+    @action(detail=True, methods=['post'])
+    def approve(self, request, pk=None):
+        """Let a staff member who signed themselves up sign in."""
+        user = self._pending()
+        if user.role == User.Role.DOCTOR and not hasattr(user, 'doctor'):
+            raise ValidationError({'detail': (
+                "Add the doctor's profile first: open Edit, fill in the doctor profile "
+                'and set the account to Active.')})
+        user.is_active = True
+        user.save(update_fields=['is_active', 'awaiting_approval'])
+        return Response(self.get_serializer(user).data)
+
+    @extend_schema(request=None, responses=AdminUserSerializer)
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        """Turn a sign-up down. The account stays deactivated and leaves the approval list."""
+        user = self._pending()
+        user.awaiting_approval = False
+        user.save(update_fields=['awaiting_approval'])
         return Response(self.get_serializer(user).data)
 
 

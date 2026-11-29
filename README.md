@@ -332,12 +332,14 @@ refresh token pair, then send `Authorization: Bearer <access token>` on subseque
 | `/api/v1/login/` | POST | Exchange username and password for a token pair |
 | `/api/v1/token/refresh/` | POST | Get a new access token from a refresh token |
 | `/api/v1/logout/` | POST | Blacklist the refresh token |
-| `/api/v1/register/` | POST | Self-registration; always creates a patient account |
+| `/api/v1/register/` | POST | Self-registration as patient, doctor, receptionist or pharmacist |
 | `/api/v1/auth/me/` | GET | The signed-in user and their role |
 
-Staff accounts are created in the app's Admin section, the Django admin or with
-`createsuperuser`, never through registration. The register endpoint ignores any role sent
-to it and forces `patient`.
+A patient who signs up can use the account at once. A doctor, receptionist or pharmacist
+who signs up gets an inactive account that waits for an admin to approve or reject it in
+Admin → Users & roles, and every admin gets a notification. Registration refuses `admin`;
+admin accounts are created only in the Admin section, the Django admin or with
+`createsuperuser`. Admins can still create any account directly.
 
 5 wrong passwords lock an account for 15 minutes, and 20 wrong passwords from one address
 block that address for 15 minutes. Successful sign-ins never count, so a whole hospital

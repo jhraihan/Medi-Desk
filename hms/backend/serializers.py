@@ -4,7 +4,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
@@ -41,17 +41,30 @@ from .models import (
     User,
 )
 from .permissions import role_of
-from .security import is_locked_out, lockout_message
+from .security import clear_failures, is_locked_out, lockout_message
 from .services import recompute_bill, usable_stock
+
+AWAITING_APPROVAL_MESSAGE = (
+    'Your account is waiting for an administrator to approve it. '
+    'You can sign in as soon as it is approved.')
 
 
 class LoginSerializer(TokenObtainPairSerializer):
-    """Says why a locked account is refused instead of the generic bad-password reply."""
+    """Says why a locked or not-yet-approved account is refused, instead of the generic reply."""
 
     def validate(self, attrs):
-        if is_locked_out(attrs.get(self.username_field)):
+        username = attrs.get(self.username_field)
+        if is_locked_out(username):
             raise AuthenticationFailed(lockout_message(), code='locked_out')
-        return super().validate(attrs)
+        try:
+            return super().validate(attrs)
+        except AuthenticationFailed:
+            # Only someone who knows the password learns the account is pending.
+            pending = User.objects.filter(username=username, awaiting_approval=True, is_active=False).first()
+            if pending and pending.check_password(attrs.get('password') or ''):
+                clear_failures(username)
+                raise AuthenticationFailed(AWAITING_APPROVAL_MESSAGE, code='awaiting_approval') from None
+            raise
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -61,30 +74,64 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+SIGNUP_ROLES = [User.Role.PATIENT, User.Role.DOCTOR, User.Role.RECEPTIONIST, User.Role.PHARMACIST]
+
+
 class RegisterSerializer(serializers.ModelSerializer):
-    """Signup always creates a patient. Staff are added through the admin panels."""
+    """Anyone may sign up as a patient and use the account at once.
+
+    Doctors, front desk and pharmacy staff may ask for an account too, but it stays
+    inactive until an admin approves it in Users & roles. Admin accounts are never
+    offered here; only an existing admin creates one.
+    """
+
+    role = serializers.CharField(required=False, default=User.Role.PATIENT, write_only=True)
+    awaiting_approval = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'password', 'first_name', 'last_name']
+        fields = ['id', 'username', 'email', 'password', 'first_name', 'last_name', 'role', 'awaiting_approval']
         extra_kwargs = {
             'password': {'write_only': True},
             'email': {'required': True},
         }
 
+    def validate_role(self, value):
+        if value not in SIGNUP_ROLES:
+            raise serializers.ValidationError(
+                'Choose patient, doctor, receptionist or pharmacist. '
+                'Admin accounts are only created by an administrator.')
+        return value
+
     def validate_password(self, value):
         validate_password(value)
         return value
 
+    @transaction.atomic
     def create(self, validated_data):
-        return User.objects.create_user(
+        role = validated_data.get('role', User.Role.PATIENT)
+        is_staff_request = role != User.Role.PATIENT
+        user = User.objects.create_user(
             username=validated_data['username'],
             email=validated_data.get('email', ''),
             password=validated_data['password'],
             first_name=validated_data.get('first_name', ''),
             last_name=validated_data.get('last_name', ''),
-            role=User.Role.PATIENT,
+            role=role,
+            is_active=not is_staff_request,
+            awaiting_approval=is_staff_request,
         )
+        if is_staff_request:
+            admins = User.objects.filter(is_active=True).filter(
+                models.Q(role=User.Role.ADMIN) | models.Q(is_superuser=True))
+            name = user.get_full_name() or user.username
+            Notification.objects.bulk_create([
+                Notification(recipient=admin, message=(
+                    f'{name} ({user.username}) signed up as {user.get_role_display().lower()} '
+                    'and is waiting for approval in Admin > Users & roles.'))
+                for admin in admins
+            ])
+        return user
 
 
 def unique_username(first_name, last_name=''):

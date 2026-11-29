@@ -29,6 +29,9 @@ class User(AbstractUser):
         choices=Role.choices,
         default=Role.PATIENT,
     )
+    # Staff who sign themselves up start inactive with this set, until an admin approves
+    # or turns them down. Activating the account by any route clears it.
+    awaiting_approval = models.BooleanField(default=False)
 
     def __str__(self):
         full_name = self.get_full_name()
@@ -39,6 +42,8 @@ class User(AbstractUser):
         # The Django admin belongs to hospital admins. Deriving is_staff from the role
         # means promoting or demoting someone in either panel moves admin access with it.
         self.is_staff = self.is_superuser or self.role == self.Role.ADMIN
+        if self.is_active:
+            self.awaiting_approval = False
         super().save(*args, **kwargs)
 
 class Department(models.Model):

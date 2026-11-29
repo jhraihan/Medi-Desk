@@ -123,6 +123,7 @@ def dashboard_for(user, role):
         'active_doctors': Doctor.objects.filter(is_available=True).count(),
         'total_patients': Patient.objects.count(),
         'low_stock': _low_stock_count(),
+        'accounts_awaiting_approval': User.objects.filter(awaiting_approval=True).count(),
         'appointments_by_status': list(
             todays.values('status').annotate(count=Count('id')).order_by()
         ),
