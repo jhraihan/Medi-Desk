@@ -26,6 +26,9 @@ fi
 
 # Demo accounts, catalogue and sample visits. Only with DEMO_MODE=True, and it only
 # adds what is missing, so real records are never touched.
-if [ "${DEMO_MODE:-}" = "True" ]; then
-    python manage.py seed_demo
-fi
+# Accept the spellings Django's settings accept (True, true, 1, yes, on), so a
+# lowercase "true" does not silently skip the demo accounts.
+case "$(echo "${DEMO_MODE:-}" | tr '[:upper:]' '[:lower:]')" in
+    true|1|yes|on|y|t) python manage.py seed_demo ;;
+    *) echo "DEMO_MODE is not on; skipping demo accounts." ;;
+esac
