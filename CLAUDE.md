@@ -50,6 +50,12 @@ buttons for each role. That publishes an admin password, so only on demo deploym
 ### Roles and access
 - Five roles: admin, doctor, receptionist, pharmacist, patient (`User.Role`). `is_staff` is
   derived from the role in `User.save`; superusers count as admin.
+- Sign-up (`RegisterSerializer`): a patient is active at once. A doctor, receptionist or
+  pharmacist starts inactive with `awaiting_approval=True`, and admins get a notification.
+  Admin is never offered. Approve or reject in Admin → Users & roles
+  (`admin/users/{id}/approve|reject/`). A doctor needs a doctor profile first, so their
+  approval goes through Edit. Activating an account by any route clears the flag
+  (`User.save`). Login tells a pending account to wait, but only when the password is right.
 - The server is the authority. Rules live in `backend/permissions.py` as `RolePermission`
   subclasses with `read_roles`, `write_roles` and optional `delete_roles`. Reads are checked
   too.
@@ -152,6 +158,11 @@ The public `GET /api/v1/clinic/` returns it for the print pages.
 
 ## Deployment (Render)
 
+- Production runs on Render services created by hand, not the Blueprint, with the database
+  on Neon (direct connection string, `sslmode=require`). API: `https://medidesk-api-xk7s.onrender.com`.
+  The `medidesk-db` entry in `render.yaml` is unused there.
+- `build.sh` output (migrate, superuser, `Seeded …`) is in the deploy's own log
+  (Events → the deploy), not in the Logs page.
 - Blueprint: `render.yaml`. Resources: `medidesk-db` (Postgres), `medidesk-api` (gunicorn,
   build `./build.sh`) and `medidesk-web` (static site).
   - The database and the API must be in the same region (`singapore`) for the internal URL.
@@ -169,7 +180,7 @@ The public `GET /api/v1/clinic/` returns it for the print pages.
   - uploaded media is lost on redeploy.
 - Full guide: `docs/DEPLOYMENT.md`.
 
-## Status (2026-11-15)
+## Status (2026-11-29)
 
 - Merged into `main`:
   - PR #1: printing, lab tests, itemised billing, demo logins.
@@ -180,4 +191,8 @@ The public `GET /api/v1/clinic/` returns it for the print pages.
     print fix, the `apiError` list fix, and this file.
   - PR #6: the per-role cleanup, doctor patient history, pharmacy stock check, role
     dashboards, admin Reports, mobile banking payments (migration 0016), clinic-date fixes.
-- Render deployment: not confirmed yet.
+  - PR #7: print without the browser's header and footer, logo kept without background graphics.
+  - PR #8: Render Blueprint fix (no `plan` on the static site), case-insensitive `DEMO_MODE`
+    in `build.sh`.
+- Staff sign-up with admin approval (migration 0017): built on a branch, not merged yet.
+- Render deployment: live on Neon; demo accounts seeded (2026-11-29).

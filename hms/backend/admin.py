@@ -165,8 +165,8 @@ class UserAdmin(HospitalPermissions, DjangoUserAdmin):
     """Subclasses the auth UserAdmin so passwords stay hashed."""
 
     list_display = ('username', 'email', 'first_name', 'last_name', 'role', 'is_active',
-                    'is_superuser', 'last_login')
-    list_filter = ('role', 'is_active', 'is_superuser')
+                    'awaiting_approval', 'is_superuser', 'last_login')
+    list_filter = ('role', 'is_active', 'awaiting_approval', 'is_superuser')
     search_fields = ('username', 'email', 'first_name', 'last_name')
     ordering = ('username',)
     actions = ['activate', 'deactivate', 'unlock', 'export_csv']
@@ -175,8 +175,10 @@ class UserAdmin(HospitalPermissions, DjangoUserAdmin):
         (None, {'fields': ('username', 'password')}),
         ('Personal info', {'fields': ('first_name', 'last_name', 'email')}),
         ('Hospital role', {
-            'fields': ('role', 'is_active'),
-            'description': 'Admins can sign in here. Every other role uses the MediDesk app.',
+            'fields': ('role', 'is_active', 'awaiting_approval'),
+            'description': 'Admins can sign in here. Every other role uses the MediDesk app. '
+                           'Staff who signed themselves up wait inactive until approved; '
+                           'ticking Active approves them.',
         }),
         ('Superuser', {'fields': ('is_superuser', 'is_staff', 'groups', 'user_permissions'),
                        'classes': ('collapse',)}),
@@ -225,7 +227,7 @@ class UserAdmin(HospitalPermissions, DjangoUserAdmin):
 
     @admin.action(description='Activate selected accounts')
     def activate(self, request, queryset):
-        count = self._editable(request, queryset).update(is_active=True)
+        count = self._editable(request, queryset).update(is_active=True, awaiting_approval=False)
         self.message_user(request, f'Activated {count} account(s).', messages.SUCCESS)
 
     @admin.action(description='Deactivate selected accounts and sign them out')

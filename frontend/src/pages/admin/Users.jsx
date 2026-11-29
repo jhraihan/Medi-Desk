@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { KeyRound, Pencil, Plus } from "lucide-react";
+import { Check, KeyRound, Pencil, Plus, X } from "lucide-react";
 import {
   adminUsersApi,
+  approveUser,
   departmentsApi,
+  rejectUser,
   setUserPassword,
   unlockUser,
 } from "../../api.js";
@@ -68,14 +70,16 @@ const EMPTY_PATIENT = { gender: "", date_of_birth: "", blood_group: "", phone: "
 
 export default function Users() {
   const { user: me } = useAuth();
-  // The Doctors page links here as ?new=doctor (add one) and ?search=<username> (their account).
+  // The Doctors page links here as ?new=doctor (add one) and ?search=<username> (their account);
+  // the dashboard as ?status=pending (staff sign-ups to approve).
   const [params, setParams] = useSearchParams();
 
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ count: 0, results: [] });
   const [search, setSearch] = useState(() => params.get("search") ?? "");
   const [roleFilter, setRoleFilter] = useState("");
-  const [activeFilter, setActiveFilter] = useState("");
+  const [activeFilter, setActiveFilter] = useState(() => (params.get("status") === "pending" ? "pending" : ""));
+  const [rejecting, setRejecting] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -109,7 +113,8 @@ export default function Users() {
         const params = { page };
         if (settledSearch) params.search = settledSearch;
         if (roleFilter) params.role = roleFilter;
-        if (activeFilter) params.is_active = activeFilter;
+        if (activeFilter === "pending") params.awaiting_approval = "true";
+        else if (activeFilter) params.is_active = activeFilter;
         const rows = await adminUsersApi.listPage(params);
         if (!active) return;
         setData(rows);
@@ -132,11 +137,12 @@ export default function Users() {
 
   // The shortcut has done its job once the form is open; a refresh should not reopen it.
   useEffect(() => {
-    if (params.has("new") || params.has("search")) {
+    if (params.has("new") || params.has("search") || params.has("status")) {
       setParams(
         (current) => {
           current.delete("new");
           current.delete("search");
+          current.delete("status");
           return current;
         },
         { replace: true },
@@ -250,6 +256,39 @@ export default function Users() {
     }
   }
 
+  async function handleApprove(row) {
+    // A doctor cannot work without a doctor profile, so their approval goes through the
+    // edit form: the admin fills the profile in and saves the account as Active.
+    if (row.role === "doctor" && !row.has_doctor_profile) {
+      openEdit({ ...row, is_active: true });
+      return;
+    }
+    setIsWorking(true);
+    try {
+      await approveUser(row.id);
+      toast.success(`${row.username} approved. They can sign in now.`);
+      reload();
+    } catch (problem) {
+      toast.error(apiError(problem, "Could not approve that account."));
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
+  async function handleReject(row) {
+    setIsWorking(true);
+    try {
+      await rejectUser(row.id);
+      toast.success(`${row.username}'s request was turned down.`);
+      setRejecting(null);
+      reload();
+    } catch (problem) {
+      toast.error(apiError(problem, "Could not reject that account."));
+    } finally {
+      setIsWorking(false);
+    }
+  }
+
   async function handleUnlock(row) {
     try {
       await unlockUser(row.id);
@@ -285,13 +324,19 @@ export default function Users() {
         <Select label="Status" placeholder="Any status" value={activeFilter} onChange={filterBy(setActiveFilter)}>
           <option value="true">Active</option>
           <option value="false">Deactivated</option>
+          <option value="pending">Awaiting approval</option>
         </Select>
       </Card>
 
       <Modal
         open={Boolean(editing)}
         size="xl"
-        title={isNew ? "New account" : `Edit ${editing?.username}`}
+        title={isNew ? "New account" : editing?.awaiting_approval ? `Approve ${editing.username}` : `Edit ${editing?.username}`}
+        subtitle={
+          editing?.awaiting_approval && needsDoctorProfile
+            ? "Add the doctor profile and keep the status Active to approve this sign-up."
+            : undefined
+        }
         error={formError}
         busy={isSaving}
         onClose={() => setEditing(null)}
@@ -551,9 +596,13 @@ export default function Users() {
             </td>
             <td className="px-4 py-3">
               <div className="flex flex-wrap gap-1">
-                <Badge tone={row.is_active ? "success" : "neutral"}>
-                  {row.is_active ? "active" : "deactivated"}
-                </Badge>
+                {row.awaiting_approval ? (
+                  <Badge tone="warning">awaiting approval</Badge>
+                ) : (
+                  <Badge tone={row.is_active ? "success" : "neutral"}>
+                    {row.is_active ? "active" : "deactivated"}
+                  </Badge>
+                )}
                 {row.is_locked && <Badge tone="danger">locked out</Badge>}
               </div>
             </td>
@@ -562,6 +611,16 @@ export default function Users() {
             </td>
             <td className="px-4 py-3">
               <div className="flex flex-wrap justify-end gap-1">
+                {row.awaiting_approval && (
+                  <>
+                    <Button size="sm" variant="success" disabled={isWorking} onClick={() => handleApprove(row)}>
+                      <Check size={13} /> Approve
+                    </Button>
+                    <Button size="sm" variant="danger-ghost" disabled={isWorking} onClick={() => setRejecting(row)}>
+                      <X size={13} /> Reject
+                    </Button>
+                  </>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
                   <Pencil size={13} /> Edit
                 </Button>
@@ -582,6 +641,7 @@ export default function Users() {
                   </Button>
                 )}
                 {row.id !== me?.id &&
+                  !row.awaiting_approval &&
                   (row.is_active ? (
                     <Button size="sm" variant="danger-ghost" onClick={() => setDeactivating(row)}>
                       Deactivate
@@ -607,6 +667,17 @@ export default function Users() {
         isWorking={isWorking}
         onConfirm={() => setActive(deactivating, false)}
         onCancel={() => setDeactivating(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(rejecting)}
+        title={`Turn down ${rejecting?.username}?`}
+        message="The account stays deactivated and cannot sign in. You can still reactivate it later from this list."
+        confirmLabel="Reject"
+        workingLabel="Rejecting..."
+        isWorking={isWorking}
+        onConfirm={() => handleReject(rejecting)}
+        onCancel={() => setRejecting(null)}
       />
     </div>
   );

@@ -4,9 +4,37 @@ import { Activity } from "lucide-react";
 import { register } from "../api.js";
 import { Alert, Button, Input, Mascot } from "../components/index.js";
 
-const FIELDS = ["first_name", "last_name", "username", "email", "password"];
+const FIELDS = ["first_name", "last_name", "username", "email", "password", "role"];
+
+// Admin is never offered: only an existing admin creates one.
+const ROLES = [
+  { value: "patient", label: "Patient" },
+  { value: "doctor", label: "Doctor" },
+  { value: "receptionist", label: "Front desk" },
+  { value: "pharmacist", label: "Pharmacist" },
+];
+
+const INTRO = {
+  patient: {
+    title: "Create your patient account",
+    line: "Book visits, follow the queue and keep your records in one place.",
+  },
+  doctor: {
+    title: "Request a doctor account",
+    line: "See your queue, write prescriptions and order tests. An administrator approves it and adds your profile first.",
+  },
+  receptionist: {
+    title: "Request a front desk account",
+    line: "Run bookings, check-ins, payments and test results. An administrator approves it first.",
+  },
+  pharmacist: {
+    title: "Request a pharmacy account",
+    line: "Dispense prescriptions and keep the stock. An administrator approves it first.",
+  },
+};
 
 export default function Register() {
+  const [role, setRole] = useState("patient");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,14 +58,18 @@ export default function Register() {
     setIsRegistering(true);
 
     try {
-      await register({
+      const account = await register({
         username: username.trim(),
         email: email.trim(),
         password,
         first_name: firstName.trim(),
         last_name: lastName.trim(),
+        role,
       });
-      navigate("/login", { replace: true, state: { registered: true, username: username.trim() } });
+      navigate("/login", {
+        replace: true,
+        state: { registered: true, awaitingApproval: Boolean(account?.awaiting_approval), username: username.trim() },
+      });
     } catch (problem) {
       const data = problem.response?.data;
       if (data && typeof data === "object") {
@@ -68,10 +100,8 @@ export default function Register() {
               </span>
               <span className="font-semibold tracking-tight">MediDesk</span>
             </Link>
-            <h1 className="text-2xl font-semibold text-ink-900">Create your patient account</h1>
-            <p className="mt-1 text-sm text-ink-500">
-              Book visits, follow the queue and keep your records in one place.
-            </p>
+            <h1 className="text-2xl font-semibold text-ink-900">{INTRO[role].title}</h1>
+            <p className="mt-1 text-sm text-ink-500">{INTRO[role].line}</p>
           </div>
           <Mascot size={76} mood="happy" className="hidden shrink-0 sm:block" />
         </div>
@@ -79,6 +109,34 @@ export default function Register() {
         <Alert>{error}</Alert>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div role="group" aria-labelledby="signup-role">
+            <p id="signup-role" className="mb-1.5 text-sm font-medium text-ink-700">
+              I am a
+            </p>
+            {/* Wraps into two rows on a phone, so no choice is cut off at the edge. */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {ROLES.map((option) => {
+                const active = option.value === role;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setRole(option.value)}
+                    className={`rounded-xl px-3 py-2 text-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
+                      active
+                        ? "bg-brand-600 text-white shadow-sm"
+                        : "border border-white/70 bg-white/60 text-ink-700 hover:bg-white"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {fieldErrors.role && <p className="mt-1 text-xs font-medium text-rose-600">{fieldErrors.role}</p>}
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
               label="First name"
@@ -143,7 +201,11 @@ export default function Register() {
           </div>
 
           <Button type="submit" busy={isRegistering} disabled={Boolean(mismatch)} className="mt-2 w-full">
-            {isRegistering ? "Creating your account…" : "Create account"}
+            {isRegistering
+              ? "Creating your account…"
+              : role === "patient"
+                ? "Create account"
+                : "Request account"}
           </Button>
         </form>
 

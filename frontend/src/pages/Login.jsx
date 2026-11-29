@@ -26,6 +26,19 @@ const HIGHLIGHTS = [
   { icon: ShieldCheck, title: "Private by default", text: "Only you decide who sees your history." },
 ];
 
+// Only a 401 means wrong details. Anything else is the server or the connection, and
+// blaming the password then sends people hunting for a typo that is not there.
+function loginError(problem) {
+  const status = problem.response?.status;
+  const detail = problem.response?.data?.detail;
+  if (!problem.response) {
+    return "Could not reach the server. Check your connection; a sleeping server can take up to a minute to wake, so try again shortly.";
+  }
+  if (status === 401 || status === 400) return detail || "Invalid username or password.";
+  if (status === 429) return detail || "Too many attempts. Wait a few minutes and try again.";
+  return `The server could not sign you in right now (error ${status}). Try again shortly.`;
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -57,7 +70,7 @@ export default function Login() {
       setUser(me);
       navigate(returnFor(me.role), { replace: true });
     } catch (problem) {
-      setError(problem.response?.data?.detail || "Invalid username or password.");
+      setError(loginError(problem));
     } finally {
       setIsLoggingIn(false);
     }
@@ -116,7 +129,11 @@ export default function Login() {
           </p>
 
           {justRegistered && !error && (
-            <Alert variant="success">Your account is ready. Sign in with your new password.</Alert>
+            <Alert variant="success">
+              {location.state?.awaitingApproval
+                ? "Request sent. An administrator will check it; you can sign in once it is approved."
+                : "Your account is ready. Sign in with your new password."}
+            </Alert>
           )}
           {justReset && !error && (
             <Alert variant="success">Password changed. Sign in with your new password.</Alert>
@@ -179,7 +196,7 @@ export default function Login() {
           )}
 
           <p className="mt-6 text-center text-sm text-ink-500">
-            New patient?{" "}
+            New patient or staff?{" "}
             <Link to="/register" className="font-medium text-brand-700 hover:underline">
               Create an account
             </Link>

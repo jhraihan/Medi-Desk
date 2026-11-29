@@ -50,11 +50,19 @@ const TILES = {
   medicines_to_collect: { label: "Medicines to collect", icon: FileText, to: "/prescriptions" },
   results_ready: { label: "New test results", icon: FlaskConical, to: "/lab-tests" },
   outstanding_balance: { label: "Outstanding balance", icon: Receipt, to: "/billing?status=unpaid" },
+  accounts_awaiting_approval: { label: "Staff sign-ups to approve", icon: UserPlus, to: "/admin/users?status=pending" },
 };
 
 const MONEY = ["collected_today", "collected_this_month", "outstanding_balance"];
 // Numbers that need someone to act when they are above zero.
-const ALARMS = ["low_stock", "expired_batches", "to_dispense", "tests_awaiting_results", "results_ready"];
+const ALARMS = [
+  "low_stock",
+  "expired_batches",
+  "to_dispense",
+  "tests_awaiting_results",
+  "results_ready",
+  "accounts_awaiting_approval",
+];
 
 // The shortcuts each role reaches for most, so the first screen is a launch pad.
 const QUICK_ACTIONS = {
