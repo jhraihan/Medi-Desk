@@ -97,8 +97,8 @@ services:
   # -------------------------------------------------------------- React SPA
   - type: web
     name: medidesk-web
+    # Static sites are free and served from Render's CDN: no plan or region.
     runtime: static
-    plan: free
     branch: main
     rootDir: frontend
     buildCommand: npm ci && npm run build
